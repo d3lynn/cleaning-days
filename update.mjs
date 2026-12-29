@@ -5,11 +5,11 @@
 //   Each input is a Google Calendar list_events result.
 // Add --early=UNIT when a guest has left early and the calendar hasn't caught up.
 import {webcrypto as wc} from 'node:crypto';
-import {info} from './push.mjs';
+import {info, everyone} from './push.mjs';
 import {readFileSync, writeFileSync, existsSync} from 'node:fs';
 const FILE = new URL('data.json', import.meta.url), UNITS = [1, 2, 10];
 const cfg = process.env.CLEANING_CONFIG ? JSON.parse(Buffer.from(process.env.CLEANING_CONFIG.trim(), 'base64').toString('utf8')) : null;
-const keys = (cfg ? cfg.keys.join() : process.env.CLEANING_KEYS || '').split(',').map(k => k.trim()).filter(Boolean);
+const keys = (cfg ? everyone(cfg).join() : process.env.CLEANING_KEYS || '').split(',').map(k => k.trim()).filter(Boolean);
 if (!keys.length || keys.some(k => !/^[\w-]{22}$/.test(k))) throw new Error('CLEANING_KEYS is missing or wrong');
 const un = t => Buffer.from(t, 'base64url'), imp = k => wc.subtle.importKey('raw', k, 'AES-GCM', false, ['encrypt', 'decrypt']);
 const dec = async (k, x) => Buffer.from(await wc.subtle.decrypt({name: 'AES-GCM', iv: un(x.iv)}, await imp(k), un(x.ct)));
@@ -98,8 +98,15 @@ UNITS.forEach((unit, i) => {
 });
 cleans.sort((a, b) => a.out < b.out ? -1 : a.out > b.out ? 1 : a.unit - b.unit);
 const push = cfg ? info(cfg) : prev.push;
+// Lock everyone in or out straight away when the list of people changes.
+let access = false;
+if (old) {
+  const box = JSON.parse(readFileSync(FILE, 'utf8'));
+  access = box.keys.length !== keys.length;
+  for (const k of keys) { let ok = false; for (const w of box.keys) try { await dec(un(k), w); ok = true; break; } catch {} if (!ok) access = true; }
+}
 const same = JSON.stringify(push) === JSON.stringify(prev.push) && JSON.stringify([cleans, removed, early]) === JSON.stringify([prev.cleans.filter(c => c.out >= today), prev.removed, prev.early || []]);
-const publish = !same || (cfg && prev.src !== 'airbnb') || Date.now() - Date.parse(prev.checked) > 3 * 36e5 || process.argv.includes('--force');
+const publish = !same || access || (cfg && prev.src !== 'airbnb') || Date.now() - Date.parse(prev.checked) > 3 * 36e5 || process.argv.includes('--force');
 if (publish) {
   const text = JSON.stringify({checked: new Date().toISOString(), staleHours: 12, src: cfg ? 'airbnb' : 'google', who: process.env.CLEANING_WHO || prev.who || '', cleans, removed, early, push});
   const pad = Buffer.from(text.padEnd(Math.ceil(text.length / 8192) * 8192)); // hides how many bookings there are

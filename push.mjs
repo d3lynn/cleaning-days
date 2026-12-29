@@ -22,11 +22,17 @@ export function load(cfg) {
   save(cfg, fresh);
   return fresh;
 }
-function save(cfg, data) {
+function save(cfg, data) { lock(cfg, FILE, data); }
+function lock(cfg, file, data) {
   const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', vaultKey(cfg), iv), text = JSON.stringify(data);
   const ct = Buffer.concat([c.update(text.padEnd(Math.ceil(text.length / 8192) * 8192)), c.final(), c.getAuthTag()]);
-  writeFileSync(FILE, JSON.stringify({iv: b64(iv), ct: b64(ct)}) + '\n');
+  writeFileSync(file, JSON.stringify({iv: b64(iv), ct: b64(ct)}) + '\n');
 }
+// People added or removed after setup live in people.json, encrypted the same way: {add: [key], drop: [key]}.
+const PEOPLE = new URL('people.json', import.meta.url);
+export const people = cfg => existsSync(PEOPLE) ? open(vaultKey(cfg), JSON.parse(readFileSync(PEOPLE, 'utf8'))) : {add: [], drop: []};
+export const savePeople = (cfg, data) => lock(cfg, PEOPLE, data);
+export const everyone = cfg => { const p = people(cfg); return [...cfg.keys, ...p.add].filter(k => !p.drop.includes(k)); };
 const pub = jwk => Buffer.concat([Buffer.from([4]), un(jwk.x), un(jwk.y)]);
 // What the page needs to know. It goes inside the encrypted schedule.
 export const info = cfg => { const d = load(cfg); return {key: b64(pub(d.jwk)), box: cfg.topic, on: d.subs.map(s => idOf(s.endpoint)).sort()}; };
@@ -65,7 +71,7 @@ const good = s => {
 };
 
 async function main() {
-  const cfg = JSON.parse(Buffer.from(process.env.CLEANING_CONFIG.trim(), 'base64').toString('utf8')), data = load(cfg);
+  const cfg = JSON.parse(Buffer.from(process.env.CLEANING_CONFIG.trim(), 'base64').toString('utf8')), data = load(cfg), keys = everyone(cfg);
   const NEW = process.env.ALERT_FILE + '.new';
   if (process.argv[2] === 'register') {
     let lines = [];
@@ -74,11 +80,11 @@ async function main() {
       if (res.ok) lines = (await res.text()).trim().split('\n').slice(-200);
     } catch { console.log('Mailbox not reachable'); }
     const fresh = [];
-    for (const l of lines) for (const k of cfg.keys) {
+    for (const l of lines) for (const k of keys) {
       let s; // only someone with a private link can write a message that opens here
       try { s = open(un(k), JSON.parse(JSON.parse(l).message)); } catch { continue; }
       if (good(s) && !data.subs.some(x => x.endpoint === s.endpoint) && data.subs.length < 20) {
-        data.subs.push({endpoint: s.endpoint, keys: {p256dh: s.keys.p256dh, auth: s.keys.auth}, who: cfg.keys.indexOf(k)});
+        data.subs.push({endpoint: s.endpoint, keys: {p256dh: s.keys.p256dh, auth: s.keys.auth}, who: idOf(k)});
         fresh.push(idOf(s.endpoint));
       }
       break;
