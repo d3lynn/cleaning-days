@@ -1,7 +1,7 @@
 // Never run inside someone else's page.
 if(self!==top){document.documentElement.textContent='';throw new Error('framed')}
 {
-const $=i=>document.getElementById(i),TZ='America/Denver',OPEN=660,DUE=900;
+const $=i=>document.getElementById(i),TZ='America/Denver',OPEN=660,DUE=900,API=''; // API: address of the Cloudflare updater. Empty means use the copy saved here.
 const DEMO={'#example-wait':570,'#example-clean':735,'#example-late':940,'#example-new':570,'#example-early':786},DDAY='2027-01-03';
 const DATA={checked:'2027-01-03T16:00:00Z',cleans:[{unit:1,out:DDAY,arrive:true},{unit:10,out:DDAY},{unit:2,out:'2027-01-05',arrive:true},{unit:1,out:'2027-01-08'},{unit:10,out:'2027-01-10'}]};
 const LS={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,v){try{localStorage.setItem(k,v)}catch{}},del(k){try{localStorage.removeItem(k)}catch{}}};
@@ -75,14 +75,14 @@ function draw(){const t=now(),shut=locked&&!demo();$('lock').hidden=!shut;$('app
   bell();$('chk').textContent='Last checked '+new Date(D.checked).toLocaleString('en-US',{timeZone:TZ,weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+'.'}
  if(h!==shown){$('jobs').innerHTML=h;shown=h}}
 async function load(){
- if(K){try{const res=await fetch('data.json?t='+Math.floor(Date.now()/6e4),{cache:'no-store'});if(!res.ok)throw 0;const box=await res.json(),j=await open_(box);
+ if(K){try{const res=await fetch(API?API+'/data':'data.json?t='+Math.floor(Date.now()/6e4),{cache:'no-store'});if(!res.ok)throw 0;const box=await res.json(),j=await open_(box);
   if(!j){data=K=null;mine='';S={};locked=true;['clean-box','clean-state'].forEach(LS.del);await vault('readwrite',o=>o.delete('key'))}
   else{data=j;locked=failed=false;LS.set('clean-box',JSON.stringify(box));join(false).catch(()=>{});if(mine)await vault('readwrite',o=>o.put(K,'key'))}}
  catch{failed=true;if(!data)try{data=await open_(JSON.parse(LS.get('clean-box')))}catch{}}}
  draw()}
 $('unlock').addEventListener('submit',e=>{e.preventDefault();const m=$('code').value.trim().match(/(?:^|#)([\w-]{22})$/);
  if(!m){$('bad').hidden=false;return}$('bad').hidden=true;$('code').value='';mine=m[1];data=null;history.replaceState(null,'','#'+mine);H='';start()});
-// Alerts. The phone's push address goes to the mailbox encrypted with this person's key; GitHub picks it up.
+// Alerts. The phone's push address goes to the mailbox encrypted with this person's key; the updater picks it up.
 const ios=/iPhone|iPad|iPod/.test(navigator.userAgent),app=navigator.standalone===true||matchMedia('(display-mode: standalone)').matches;
 const can='serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
 let on='',note='';
@@ -102,8 +102,8 @@ async function join(ask){const P=data&&data.push;if(!P||!can||!K||demo())return;
  if(!s)s=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64(P.key)});
  on=await idOf(s.endpoint);const last=LS.get('clean-sent')||'';
  if(!P.on.includes(on)&&(ask||!last.startsWith(on)||Date.now()-last.slice(17)>108e5)){const iv=crypto.getRandomValues(new Uint8Array(12)),b=a=>btoa(String.fromCharCode(...new Uint8Array(a))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=/g,'');
-  const r=await fetch('https://ntfy.sh/'+encodeURIComponent(P.box),{method:'POST',body:JSON.stringify({iv:b(iv),ct:b(await crypto.subtle.encrypt({name:'AES-GCM',iv},K,new TextEncoder().encode(JSON.stringify(s))))})});
-  if(!r.ok)throw 0;LS.set('clean-sent',on+' '+Date.now())}
+  const r=await fetch(API?API+'/alerts':'https://ntfy.sh/'+encodeURIComponent(P.box),{method:'POST',body:JSON.stringify({iv:b(iv),ct:b(await crypto.subtle.encrypt({name:'AES-GCM',iv},K,new TextEncoder().encode(JSON.stringify(s))))})});
+  if(!r.ok)throw 0;LS.set('clean-sent',on+' '+Date.now());if(API&&ask)return load()}
  bell()}
 $('ring').addEventListener('click',()=>{note='';join(true).catch(()=>{note='That didn’t work. Check your internet and try again.';bell()})});
 $('later').addEventListener('click',()=>{LS.set('clean-later','1');bell()});

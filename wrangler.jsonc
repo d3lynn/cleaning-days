@@ -1,0 +1,14 @@
+{
+  // Cloudflare settings. The one secret, CLEANING_CONFIG, is added in the Cloudflare dashboard and never lives here.
+  "name": "cleaning-days",
+  "main": "worker/index.mjs",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "triggers": {"crons": ["*/15 * * * *"]},
+  "durable_objects": {"bindings": [{"name": "HOME", "class_name": "Schedule"}]},
+  "migrations": [{"tag": "v1", "new_sqlite_classes": ["Schedule"]}],
+  "vars": {"SITE": "https://d3lynn.github.io/cleaning-days/"},
+  "observability": {"enabled": true}
+}
